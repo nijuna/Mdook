@@ -12,7 +12,7 @@ the code and its accompanying test suite (`tests/`) serve as the source of truth
 
 ```bash
 uv sync --extra dev      # installs runtime + dev deps (pytest, ruff)
-uv run pytest -q         # should show 369 passed
+uv run pytest -q         # should show 378 passed
 uv run ruff check .      # should show "All checks passed!"
 uv run Mdook             # launches the PySide6 GUI (or: uv run mdook-cli convert ...)
 ```
@@ -37,7 +37,7 @@ handoff describes — figure out why before trusting the rest of this file.
   routed per-page, not per-book.
 - **Cross-Platform 1-Click Installers** — Windows Inno Setup (`Mdook-Setup-x64.exe`),
   Linux native 1-line shell installer (`packaging/linux/install.sh`) and `.deb` package,
-  and macOS drag-and-drop disk image (`Mdook-2.0.1.dmg`).
+  and macOS drag-and-drop disk image (`Mdook-2.1.0.dmg`).
 - **Verified In-Place Auto-Updater** — Built-in `mdook update` checking GitHub Releases API
   with 24-hour rate throttling and SHA-256 manifest verification against `SHA256SUMS.txt`.
 - **AI Structure Review** — Implemented in Phase 5 via `mdook/core/llm/`
@@ -57,7 +57,7 @@ handoff describes — figure out why before trusting the rest of this file.
   drop-shadow span deduplication (`extraction.py`), 12% outer side margin watermark suppression
   (`headers_footers.py`), micro-raster printer dingbat filtering (`extraction.py`), and DTP/download
   metadata sanitization (`intake.py`, `scanner.py`).
-- **369 tests, `ruff` clean**, all passing offscreen.
+- **378 tests, `ruff` clean**, all passing offscreen.
 
 
 ---

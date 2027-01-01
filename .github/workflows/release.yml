@@ -53,7 +53,7 @@ jobs:
       - name: Build Debian Package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          bash packaging/linux/build-deb.sh "${VERSION:-2.0.1}"
+          bash packaging/linux/build-deb.sh "${VERSION:-2.1.0}"
           cp dist/*.deb dist/packages/
 
       - name: Upload Linux Artifacts
@@ -90,7 +90,7 @@ jobs:
       - name: Compile Inno Setup Installer
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME.TrimStart('v') } else { "2.0.1" }
+          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME.TrimStart('v') } else { "2.1.0" }
           iscc "/DMyAppVersion=$ver" packaging/windows/mdook-setup.iss
           New-Item -ItemType Directory -Force -Path dist/packages
           Copy-Item dist/installer/Mdook-Setup-x64.exe dist/packages/
@@ -127,7 +127,7 @@ jobs:
       - name: Build macOS Application Bundle and DMG
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          bash packaging/macos/build-dmg.sh "${VERSION:-2.0.1}"
+          bash packaging/macos/build-dmg.sh "${VERSION:-2.1.0}"
           mkdir -p dist/packages
           cp dist/Mdook-*.dmg dist/packages/ 2>/dev/null || true
           cp dist/Mdook-macos-*.zip dist/packages/ 2>/dev/null || true

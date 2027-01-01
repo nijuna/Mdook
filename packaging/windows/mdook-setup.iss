@@ -2,7 +2,7 @@
 ; Builds a 1-click Windows installer with desktop shortcut and PATH registration.
 
 #define MyAppName "Mdook"
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.1.0"
 #define MyAppPublisher "Mdook Contributors"
 #define MyAppURL "https://github.com/nijuna/Mdook"
 #define MyAppExeName "Mdook.exe"

@@ -124,7 +124,7 @@ Stored as separate files in a `prompts/` directory. Versioned and testable indep
 ### pytest
 Unit tests for each pipeline stage. Integration tests that run a known PDF through the full pipeline and diff the output against an expected Markdown library.
 
-> **Update: this is exactly what happened**, and it grew well past "unit tests for each stage" — 369 tests as of Sprint 2.2.0 (v2.0.1), including multi-book regression suites covering line-level zone signals, drop-shadow span deduplication, margin watermark filtering, and micro-raster suppression written directly against real books from the user's collection (see `Mdook-docs/RULES.md`'s evolution notes for specific examples).
+> **Update: this is exactly what happened**, and it grew well past "unit tests for each stage" — 378 tests as of Release v2.1.0, including multi-book regression suites covering line-level zone signals, drop-shadow span deduplication, margin watermark filtering, micro-raster suppression, inline span merging, and EPUB/DOCX structural fidelity written directly against real books (see `Mdook-docs/RULES.md`'s evolution notes for specific examples).
 
 ### Rich
 Terminal UI for the headless CLI (`mdook-cli`) — provides animated progress bars across conversion stages, colored status indicators, and formatted summary/validation tables.
@@ -149,7 +149,7 @@ pip install rich
 ### Cross-Platform Packaging & 1-Click Installers
 - **Windows (Inno Setup)**: `packaging/windows/mdook-setup.iss` compiles `Mdook-Setup-x64.exe` with desktop shortcut, Start Menu folder, uninstaller, and user `PATH` environment variable registration.
 - **Linux (Native Shell & Debian)**: `packaging/linux/install.sh` provides a 1-line script installer (`curl ... | bash`), `packaging/linux/build-deb.sh` builds native `.deb` packages, and `packaging/linux/install-desktop.sh` integrates `mdook.desktop` into application launchers with MIME-type handling.
-- **macOS (DMG Image)**: `packaging/macos/build-dmg.sh` packages `Mdook.app` bundle and generates drag-and-drop disk images (`Mdook-2.0.1.dmg`).
+- **macOS (DMG Image)**: `packaging/macos/build-dmg.sh` packages `Mdook.app` bundle and generates drag-and-drop disk images (`Mdook-2.1.0.dmg`).
 - **In-Place Auto-Updater**: `mdook/core/updater/` queries GitHub Releases API with 24-hour rate throttling, streaming progress, and cryptographic SHA-256 verification against `SHA256SUMS.txt`.
 
 ---

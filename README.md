@@ -10,16 +10,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![PySide6](https://img.shields.io/badge/GUI-PySide6-41cd52.svg)](https://pypi.org/project/PySide6/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Tests](https://img.shields.io/badge/tests-369%20passed-brightgreen.svg)](https://github.com/nijuna/Mdook/actions)
+[![Tests](https://img.shields.io/badge/tests-378%20passed-brightgreen.svg)](https://github.com/nijuna/Mdook/actions)
 
 <p align="center">
   <a href="https://github.com/nijuna/Mdook/releases/latest/download/Mdook-Setup-x64.exe">
     <img src="https://img.shields.io/badge/Windows-Download%20Installer%20(.exe)-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download Mdook for Windows (.exe)" />
   </a>
-  <a href="https://github.com/nijuna/Mdook/releases/latest/download/mdook_2.0.1_amd64.deb">
+  <a href="https://github.com/nijuna/Mdook/releases/latest/download/mdook_2.1.0_amd64.deb">
     <img src="https://img.shields.io/badge/Linux-Download%20(.deb)-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Mdook for Linux (.deb)" />
   </a>
-  <a href="https://github.com/nijuna/Mdook/releases/latest/download/Mdook-2.0.1.dmg">
+  <a href="https://github.com/nijuna/Mdook/releases/latest/download/Mdook-2.1.0.dmg">
     <img src="https://img.shields.io/badge/macOS-Download%20(.dmg)-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download Mdook for macOS (.dmg)" />
   </a>
 </p>
@@ -200,9 +200,9 @@ Installs standalone binaries, system desktop launcher, high-resolution icons, an
 curl -fsSL https://raw.githubusercontent.com/nijuna/Mdook/main/packaging/linux/install.sh | bash
 ```
 
-Alternatively, download the [**mdook_2.0.1_amd64.deb**](https://github.com/nijuna/Mdook/releases/latest/download/mdook_2.0.1_amd64.deb) package:
+Alternatively, download the [**mdook_2.1.0_amd64.deb**](https://github.com/nijuna/Mdook/releases/latest/download/mdook_2.1.0_amd64.deb) package:
 ```bash
-sudo dpkg -i mdook_2.0.1_amd64.deb
+sudo dpkg -i mdook_2.1.0_amd64.deb
 ```
 
 #### Windows (1-Click Setup Installer)
@@ -212,7 +212,7 @@ Download and run [**`Mdook-Setup-x64.exe`**](https://github.com/nijuna/Mdook/rel
 - Supports silent install: `Mdook-Setup-x64.exe /SILENT`.
 
 #### macOS (Drag-and-Drop Disk Image)
-Download [**`Mdook-2.0.1.dmg`**](https://github.com/nijuna/Mdook/releases/latest/download/Mdook-2.0.1.dmg) (from [GitHub Releases](https://github.com/nijuna/Mdook/releases/latest)), open the disk image, and drag `Mdook.app` to your `/Applications` folder.
+Download [**`Mdook-2.1.0.dmg`**](https://github.com/nijuna/Mdook/releases/latest/download/Mdook-2.1.0.dmg) (from [GitHub Releases](https://github.com/nijuna/Mdook/releases/latest)), open the disk image, and drag `Mdook.app` to your `/Applications` folder.
 
 #### Python Package (`pip` / `uv`)
 ```bash

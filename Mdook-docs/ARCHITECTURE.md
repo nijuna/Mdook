@@ -461,7 +461,7 @@ Mdook/
 │   ├── manifest.json
 │   └── package.json
 │
-├── tests/                      # Pytest test suite (369 passing tests)
+├── tests/                      # Pytest test suite (378 passing tests)
 ├── Mdook-docs/                 # Architectural specifications & rules catalog
 ├── pyproject.toml
 ├── uv.lock
@@ -576,7 +576,7 @@ Mdook provides a production-grade application distribution layer supporting dual
 - **Windows (`packaging/windows/mdook-setup.iss`)**: Compiles `Mdook-Setup-x64.exe` using Inno Setup with LZMA2 compression, Desktop icon, Start Menu shortcuts, uninstaller, and user `PATH` environment variable registration.
 - **Linux 1-Click Script (`packaging/linux/install.sh`)**: 1-line native bash installer (`curl -fsSL ... | bash`) setting up binaries, `~/.local/share/applications/mdook.desktop`, high-resolution icons, and shell PATH integration in under 60 seconds.
 - **Debian Package (`packaging/linux/build-deb.sh`)**: Assembles standard Debian `.deb` packages for Ubuntu and Debian distributions.
-- **macOS Disk Image (`packaging/macos/build-dmg.sh`)**: Bundles `Mdook.app` with `Info.plist` and compiles `Mdook-2.0.1.dmg` for drag-and-drop installation.
+- **macOS Disk Image (`packaging/macos/build-dmg.sh`)**: Bundles `Mdook.app` with `Info.plist` and compiles `Mdook-2.1.0.dmg` for drag-and-drop installation.
 
 ### 6. Automated GitHub Actions Release Workflow (`.github/workflows/release.yml`)
 - Multi-platform matrix build across `ubuntu-latest`, `windows-latest`, and `macos-latest`.
