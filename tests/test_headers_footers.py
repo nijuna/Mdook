@@ -105,3 +105,30 @@ def test_repeating_margin_watermark_is_stripped() -> None:
     for page in pages:
         assert len(page.blocks) == 1
         assert page.blocks[0].text.startswith("Body text")
+
+
+def test_roman_numeral_front_matter_page_numbers_strip() -> None:
+    romans = ["vi", "vii", "viii", "ix", "x", "xi"]
+    pages = [
+        _page(i + 1, [_header(num, i + 1), _body(f"Preface paragraph {i + 1}.", i + 1)])
+        for i, num in enumerate(romans)
+    ]
+    detect_headers_footers(pages)
+
+    for page in pages:
+        assert page.header_text is not None
+        assert len(page.blocks) == 1
+        assert page.blocks[0].text.startswith("Preface paragraph")
+
+
+def test_single_to_multi_digit_page_numbers_cluster_and_strip() -> None:
+    nums = ["8", "9", "10", "11", "12"]
+    pages = [
+        _page(i + 1, [_body(f"Body text {i + 1}.", i + 1), _footer(num, i + 1)])
+        for i, num in enumerate(nums)
+    ]
+    detect_headers_footers(pages)
+
+    for page in pages:
+        assert page.footer_text is not None
+        assert len(page.blocks) == 1

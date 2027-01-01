@@ -128,9 +128,12 @@ def _is_drop_cap(block: object, next_block: object, threshold: float) -> bool:
 
 
 def _headings_from_bookmarks(bookmarks: list[Bookmark], pages: list[PageData]) -> list[Heading]:
+    normalized = _unwrap_single_root_bookmark(bookmarks)
     pages_by_number = {page.page_number: page for page in pages}
     headings: list[Heading] = []
-    for bookmark in bookmarks:
+    for bookmark in normalized:
+        if bookmark.page_number < 1:
+            continue
         page = pages_by_number.get(bookmark.page_number)
         block = _find_matching_text_block(page, bookmark.title)
         headings.append(
@@ -142,6 +145,32 @@ def _headings_from_bookmarks(bookmarks: list[Bookmark], pages: list[PageData]) -
             )
         )
     return headings
+
+
+def _unwrap_single_root_bookmark(bookmarks: list[Bookmark]) -> list[Bookmark]:
+    """Many PDF generators wrap all chapters (level 2) under a single root
+    level-1 bookmark carrying the book title. Unwrap that container node and
+    promote its children so chapter splitting sees the real chapters."""
+    valid = [b for b in bookmarks if b.page_number >= 1 and b.title.strip()]
+    if len(valid) < 3:
+        return valid
+
+    min_level = min(b.level for b in valid)
+    top_level = [b for b in valid if b.level == min_level]
+    next_level = [b for b in valid if b.level == min_level + 1]
+
+    if len(top_level) == 1 and len(next_level) >= 2:
+        root = top_level[0]
+        return [
+            Bookmark(
+                level=max(1, b.level - 1),
+                title=b.title,
+                page_number=b.page_number,
+            )
+            for b in valid
+            if b is not root
+        ]
+    return valid
 
 
 def _find_matching_text_block(page: PageData | None, title: str) -> TextBlock | None:

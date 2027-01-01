@@ -11,9 +11,15 @@ not here.
 
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 
 from mdook.core.models import PageData, TextBlock
+
+ROMAN_PAGE_NUM_RE = re.compile(
+    r"^(?=[ivxlcdm]+$)m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$"
+)
+DIGIT_RUN_RE = re.compile(r"\d+")
 
 TOP_BAND_RATIO = 0.15
 BOTTOM_BAND_RATIO = 0.15
@@ -113,8 +119,13 @@ def _select_repeating(
 
 
 def _normalize(text: str) -> str:
-    """Collapse whitespace and mask digits so a page-number-only footer
-    (Rule 3.2) still groups as "repeating" across pages even though the
-    printed number itself changes."""
-    masked = "".join("#" if ch.isdigit() else ch for ch in text)
-    return " ".join(masked.lower().split())
+    """Collapse whitespace and mask Arabic/Roman page numbers so a
+    page-number-only header/footer (Rule 3.2) groups as "repeating" across
+    pages even across single-to-multi-digit transitions (9 -> 10) or
+    front-matter Roman numerals (vi -> vii -> viii -> ix)."""
+    collapsed = " ".join(text.lower().split())
+    if not collapsed:
+        return ""
+    if len(collapsed) <= 7 and ROMAN_PAGE_NUM_RE.match(collapsed):
+        return "#"
+    return DIGIT_RUN_RE.sub("#", collapsed)

@@ -22,10 +22,14 @@ from dataclasses import dataclass
 from mdook.core.models import PageData, TextBlock
 
 TERMINAL_PUNCTUATION = (".", "!", "?", ":")
+NO_SPACE_BEFORE_PUNCTUATION = (".", ",", ";", ":", "!", "?", ")", "]", "}", "’", "”", "%")
+NO_SPACE_AFTER_PUNCTUATION = ("(", "[", "{", "‘", "“")
 LINE_HEIGHT_MULTIPLIER = 1.3
 BOUNDARY_GAP_MULTIPLIER = 1.5
 INDENT_RATIO = 0.8
 FONT_SIZE_MATCH_TOLERANCE = 0.5
+INLINE_SIZE_RATIO_TOLERANCE = 0.35
+INLINE_GAP_NO_SPACE_RATIO = 0.15
 
 FOOTNOTE_MARKER_SENTINEL = "\ue000"
 """Wraps a Rule 4.2 inline marker's text (e.g. `1`) so Stage 4
@@ -96,12 +100,14 @@ def merge_text_blocks(
     current_x0: float = 0.0
     prev_block: TextBlock | None = None
     prev_page: int | None = None
+    line_anchor: TextBlock | None = None
 
     for page_number, block in blocks_with_pages:
         if current_text is None:
             current_text = block.text
             current_page = page_number
             current_x0 = block.bbox[0]
+            line_anchor = block
         elif id(block) in inline_marker_ids or id(block) in endnote_marker_ids:
             # Rule 4.2/4.3 correlation: splice the marker in (sentinel-wrapped
             # so Stage 4 can turn it into `[^n]` or a Notes wiki-link), don't
@@ -112,8 +118,27 @@ def merge_text_blocks(
             marker_text = block.text.strip()
             current_text = current_text.rstrip() + sentinel + marker_text + sentinel
             continue
-        elif prev_block is not None and _should_merge(prev_block, prev_page, block, page_number):
+        elif (
+            prev_block is not None
+            and line_anchor is not None
+            and _on_same_line(prev_block, prev_page, block, page_number, line_anchor)
+        ):
+            # Inline style change on the exact same visual line (e.g. italic,
+            # bold, monospace, or trailing punctuation after an italic span):
+            # splice into the current line without moving `line_anchor`.
+            current_text = _join_inline(current_text, prev_block, block)
+            prev_block = block
+            prev_page = page_number
+            continue
+        elif (
+            prev_block is not None
+            and line_anchor is not None
+            and _should_merge(
+                line_anchor, prev_block, prev_page, block, page_number, current_text
+            )
+        ):
             current_text = _join(current_text, block.text)
+            line_anchor = block
         else:
             paragraphs.append(
                 MergedParagraph(text=current_text.strip(), page_number=current_page, x0=current_x0)
@@ -121,6 +146,7 @@ def merge_text_blocks(
             current_text = block.text
             current_page = page_number
             current_x0 = block.bbox[0]
+            line_anchor = block
 
         prev_block = block
         prev_page = page_number
@@ -133,12 +159,58 @@ def merge_text_blocks(
     return paragraphs
 
 
-def _should_merge(prev: TextBlock, prev_page: int, curr: TextBlock, curr_page: int) -> bool:
-    if not _same_style(prev, curr):
-        return False
+def _on_same_line(
+    prev: TextBlock,
+    prev_page: int | None,
+    curr: TextBlock,
+    curr_page: int,
+    line_anchor: TextBlock,
+) -> bool:
+    """True when `curr` sits to the right of `prev` on the same visual line,
+    as happens when PyMuPDF splits a line at an inline italic/bold/monospace
+    transition or trailing punctuation span."""
     if curr_page != prev_page:
-        return not _ends_with_terminal_punctuation(prev.text)  # Rule 5.3
-    return not _has_paragraph_boundary(prev, curr)  # Rule 5.4 gates Rule 5.1
+        return False
+    if curr.bbox[0] < prev.bbox[0] - 2.0:
+        return False
+
+    # Require vertical overlap between the two spans (or with the line anchor).
+    py0, py1 = min(prev.bbox[1], line_anchor.bbox[1]), max(prev.bbox[3], line_anchor.bbox[3])
+    cy0, cy1 = curr.bbox[1], curr.bbox[3]
+    overlap = min(py1, cy1) - max(py0, cy0)
+    curr_h = max(cy1 - cy0, 1.0)
+    prev_h = max(py1 - py0, 1.0)
+    if overlap < min(curr_h, prev_h) * 0.25:
+        return False
+
+    base_size = line_anchor.font_size
+    max_delta = max(base_size * INLINE_SIZE_RATIO_TOLERANCE, 2.5)
+    return abs(curr.font_size - base_size) <= max_delta
+
+
+def _should_merge(
+    line_anchor: TextBlock,
+    prev: TextBlock,
+    prev_page: int | None,
+    curr: TextBlock,
+    curr_page: int,
+    current_text: str,
+) -> bool:
+    same_size = abs(line_anchor.font_size - curr.font_size) < FONT_SIZE_MATCH_TOLERANCE
+    if not same_size:
+        return False
+
+    style_matches = _same_style(line_anchor, curr) or _same_style(prev, curr)
+    if not style_matches:
+        # Allow mid-sentence continuation across an inline style shift (e.g.
+        # normal line ending mid-clause followed by an italic phrase on the
+        # next line) only when the preceding text has no terminal punctuation.
+        if _ends_with_terminal_punctuation(current_text):
+            return False
+
+    if curr_page != prev_page:
+        return not _ends_with_terminal_punctuation(current_text)  # Rule 5.3
+    return not _has_paragraph_boundary(line_anchor, curr)  # Rule 5.4 gates Rule 5.1
 
 
 def _same_style(a: TextBlock, b: TextBlock) -> bool:
@@ -165,6 +237,30 @@ def _has_paragraph_boundary(prev: TextBlock, curr: TextBlock) -> bool:
         return True
 
     return False
+
+
+def _join_inline(current_text: str, prev: TextBlock, curr: TextBlock) -> str:
+    """Join two spans on the same visual line without inserting stray spaces
+    before closing punctuation or across zero-width font transitions."""
+    left = current_text.rstrip()
+    right = curr.text.lstrip()
+    if not right:
+        return current_text
+    if not left:
+        return right
+
+    gap = curr.bbox[0] - prev.bbox[2]
+    if (
+        right[0] in NO_SPACE_BEFORE_PUNCTUATION
+        or left[-1] in NO_SPACE_AFTER_PUNCTUATION
+        or (
+            gap <= prev.font_size * INLINE_GAP_NO_SPACE_RATIO
+            and not curr.text[:1].isspace()
+            and not current_text[-1:].isspace()
+        )
+    ):
+        return left + right
+    return left + " " + right
 
 
 def _join(current_text: str, next_text: str) -> str:

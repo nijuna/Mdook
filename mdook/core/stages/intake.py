@@ -146,4 +146,9 @@ def _sample_page_indices(total_pages: int, sample_size: int) -> list[int]:
 
 def _extract_bookmarks(doc) -> list[Bookmark]:
     toc = doc.get_toc(simple=True)  # list of [level, title, page_number]
-    return [Bookmark(level=level, title=title, page_number=page) for level, title, page in toc]
+    page_count = doc.page_count
+    return [
+        Bookmark(level=level, title=title.strip(), page_number=page)
+        for level, title, page in toc
+        if title and title.strip() and 1 <= page <= page_count
+    ]

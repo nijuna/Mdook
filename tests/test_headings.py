@@ -1,4 +1,4 @@
-from mdook.core.models import BookManifest, PageData, TextBlock
+from mdook.core.models import BookManifest, Bookmark, PageData, TextBlock
 from mdook.core.rules.headings import detect_headings, find_body_font_size, merge_drop_caps
 
 
@@ -115,3 +115,31 @@ def test_ocr_caseless_script_heading_is_not_rejected_for_lacking_uppercase() -> 
     page = _ocr_noise_fixture(was_ocrd=True, heading_text="第二章 引言")
     headings = detect_headings(_manifest(), [page])
     assert any(h.title == "第二章 引言" for h in headings)
+
+
+def test_single_root_book_title_bookmark_is_unwrapped() -> None:
+    # Real-book regression (Planet eBook / Word / InDesign exports): a single
+    # level-1 bookmark carrying the book title wraps all real chapters at level 2.
+    manifest = BookManifest(
+        title="Pride and Prejudice",
+        author="Jane Austen",
+        file_path="pride.pdf",
+        total_pages=20,
+        needs_ocr=False,
+        profile="literature",
+        bookmarks=[
+            Bookmark(level=1, title="Pride and Prejudice", page_number=1),
+            Bookmark(level=2, title="Chapter 1", page_number=2),
+            Bookmark(level=2, title="Chapter 2", page_number=8),
+            Bookmark(level=2, title="Chapter 3", page_number=14),
+            Bookmark(level=1, title="Free eBooks Promo", page_number=-1),
+        ],
+    )
+    pages = [
+        PageData(page_number=n, width=400.0, height=600.0, blocks=[])
+        for n in range(1, 21)
+    ]
+    headings = detect_headings(manifest, pages)
+
+    assert [h.title for h in headings] == ["Chapter 1", "Chapter 2", "Chapter 3"]
+    assert all(h.level == 1 for h in headings)
