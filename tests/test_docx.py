@@ -222,3 +222,113 @@ def test_docx_end_to_end_conversion(tmp_path: Path) -> None:
     content = chapter_file.read_text()
     assert "[^1]" in content
     assert "[^1]:" in content
+
+
+def test_docx_heading2_promotion_and_none_style_safety(tmp_path: Path) -> None:
+    doc = docx.Document()
+    doc.core_properties.title = ""
+    doc.add_heading("The Northern Sea", level=1)
+    doc.add_heading("Chapter 1: Departure", level=2)
+    p1 = doc.add_paragraph("Harbor bells rang before dawn.")
+    p1.style = None  # Simulate LibreOffice/Word paragraphs with missing style
+    doc.add_heading("Chapter 2: Crossing", level=2)
+    doc.add_paragraph("The coastline vanished by noon.")
+
+    out_docx = tmp_path / "h2_only.docx"
+    doc.save(str(out_docx))
+
+    manifest, tree = parse_docx(out_docx)
+    assert manifest.title == "The Northern Sea"
+    assert [ch.title for ch in tree.chapters] == ["Chapter 1: Departure", "Chapter 2: Crossing"]
+
+
+def test_docx_run_coalescing_inline_notes_lists_code_and_captions(tmp_path: Path) -> None:
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    doc = docx.Document()
+    doc.core_properties.title = "Monograph"
+    doc.add_heading("Chapter 1", level=1)
+
+    # Adjacent bold runs + whitespace-only bold run + mid-sentence footnote & endnote
+    p = doc.add_paragraph()
+    r1 = p.add_run("semantic ")
+    r1.bold = True
+    r2 = p.add_run("intent")
+    r2.bold = True
+    ws = p.add_run(" ")
+    ws.bold = True
+    p.add_run("here")
+    fn_r = p.add_run()
+    fn_el = OxmlElement("w:footnoteReference")
+    fn_el.set(qn("w:id"), "1")
+    fn_r._r.append(fn_el)
+    p.add_run(" and more")
+    en_r = p.add_run()
+    en_el = OxmlElement("w:endnoteReference")
+    en_el.set(qn("w:id"), "1")
+    en_r._r.append(en_el)
+    p.add_run(".")
+
+    # Nested list + ordered list
+    doc.add_paragraph("Parent bullet", style="List Bullet")
+    li2 = doc.add_paragraph("Child bullet", style="List Bullet")
+    li2._p.get_or_add_pPr().append(
+        parse_xml(f'<w:numPr {nsdecls("w")}><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>')
+    )
+    doc.add_paragraph("Step one", style="List Number")
+    doc.add_paragraph("Step two", style="List Number")
+
+    # Consecutive monospace code lines
+    for line in ("x = 1", "y = 2"):
+        cp = doc.add_paragraph()
+        cr = cp.add_run(line)
+        cr.font.name = "Courier New"
+
+    # Image followed by Caption-styled paragraph
+    doc.add_picture(io.BytesIO(SAMPLE_PNG_BYTES))
+    doc.add_paragraph("Figure 1: Sample diagram.", style="Caption")
+
+    out_docx = tmp_path / "monograph.docx"
+    doc.save(str(out_docx))
+
+    fn_xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        b'<w:footnote w:id="1"><w:p><w:r><w:t>1. Footnote body.</w:t></w:r></w:p></w:footnote>'
+        b"</w:footnotes>"
+    )
+    en_xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        b'<w:endnote w:id="1"><w:p><w:r><w:t>1. Endnote body.</w:t></w:r></w:p></w:endnote>'
+        b"</w:endnotes>"
+    )
+    with zipfile.ZipFile(out_docx, "a") as zf:
+        zf.writestr("word/footnotes.xml", fn_xml)
+        zf.writestr("word/endnotes.xml", en_xml)
+
+    _, tree = parse_docx(out_docx)
+    ch = tree.chapters[0]
+    items = [item for sec in ch.sections for item in sec.content]
+
+    paras = [i for i in items if isinstance(i, Paragraph)]
+    assert len(paras) == 1
+    assert "**semantic intent**" in paras[0].text
+    assert "** **" not in paras[0].text
+    # Footnote marker is spliced inline before "and more", not appended at end
+    assert paras[0].text.index("here") < paras[0].text.index("and more")
+    assert len(ch.footnotes) == 2
+
+    lists = [i for i in items if isinstance(i, ListData)]
+    assert len(lists) == 1
+    assert [it.level for it in lists[0].items[:2]] == [0, 1]
+    assert [it.marker for it in lists[0].items[2:]] == ["1", "2"]
+
+    codes = [i for i in items if isinstance(i, CodeBlock)]
+    assert len(codes) == 1
+    assert codes[0].lines == ["x = 1", "y = 2"]
+
+    imgs = [i for i in items if isinstance(i, ImageRef)]
+    assert len(imgs) == 1
+    assert imgs[0].caption == "Figure 1: Sample diagram."

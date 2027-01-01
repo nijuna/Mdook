@@ -119,6 +119,44 @@ BODY_MATTER_LABELS = frozenset(
 
 NUMBERED_HEADING_RE = re.compile(r"^\s*\d+\.\d+(?:\.\d+)*\.?\s+\S")
 FOOTNOTE_CALLOUT_RE = re.compile(r"^(?:\[?\d+\]?|[a-zA-Z]{1,3}|\*+|†|‡|§|#)$")
+FOOTNOTE_ID_RE = re.compile(r"^(?:linknote|fn|note|footnote|endnote)[-_\d]", re.IGNORECASE)
+CHAPTER_SPLIT_RE = re.compile(
+    r"^(?:chapter|book|part|act|letter|canto|section|prologue|epilogue|preface)\b",
+    re.IGNORECASE,
+)
+
+
+def _wrap_inline(inner: str, marker: str) -> str:
+    """Wrap non-whitespace core of `inner` in `marker`, keeping spaces outside."""
+    if not inner or not inner.strip():
+        return inner
+    leading_len = len(inner) - len(inner.lstrip())
+    trailing_len = len(inner) - len(inner.rstrip())
+    leading = inner[:leading_len]
+    trailing = inner[len(inner) - trailing_len :] if trailing_len else ""
+    core = inner[leading_len : len(inner) - trailing_len if trailing_len else len(inner)]
+    return f"{leading}{marker}{core}{marker}{trailing}"
+
+
+def _clean_heading_text(elem: Tag) -> str:
+    """Extract readable heading text without smashing words across <br> tags."""
+    return re.sub(r"\s+", " ", elem.get_text(" ", strip=True)).strip()
+
+
+def _strip_pg_boilerplate(soup: BeautifulSoup) -> None:
+    """Remove Project Gutenberg license header/footer boilerplate sections."""
+    for sec in list(soup.find_all(["section", "div"])):
+        if sec.attrs is None:
+            continue
+        sec_id = (sec.get("id") or "").lower()
+        classes = " ".join(sec.get("class") or []).lower()
+        if (
+            sec_id in ("pg-header", "pg-footer")
+            or "pg-boilerplate" in classes
+            or "pgheader" in classes
+            or "pgfooter" in classes
+        ):
+            sec.decompose()
 
 
 class EpubIngester:
@@ -165,6 +203,8 @@ class EpubIngester:
             if soup.find(class_="x-ebookmaker-wrapper"):
                 continue
 
+            _strip_pg_boilerplate(soup)
+
             doc_title = self._determine_doc_title(doc_item, soup)
             division = self._classify_division(doc_item, soup, doc_title)
 
@@ -195,19 +235,69 @@ class EpubIngester:
                 if doc_footnotes and chapters:
                     chapters[-1].footnotes.extend(doc_footnotes)
             else:
-                chapter_num = len(chapters) + 1
-                chapter_fns = pending_fm_footnotes + doc_footnotes
-                pending_fm_footnotes = []
-                chapter = Chapter(
-                    number=chapter_num,
-                    title=doc_title or f"Chapter {chapter_num}",
-                    level=1,
-                    sections=sections,
-                    footnotes=chapter_fns,
-                    page_spans=[(page_counter, page_counter)],
-                )
-                chapters.append(chapter)
-                page_counter += 1
+                # Split multi-chapter spine files (e.g. Gutenberg HTML chunks
+                # packing 8-10 chapters into one XHTML file) into distinct Chapters.
+                split_groups = self._split_multi_chapter_sections(sections, doc_title)
+                if len(split_groups) > 1:
+                    assigned_fn_markers: set[str] = set()
+                    for grp_idx, (grp_title, grp_sections) in enumerate(split_groups):
+                        grp_div = self._classify_title_division(grp_title)
+                        if grp_div == "front_matter" and not chapters:
+                            for sec in grp_sections:
+                                if sec.title is None:
+                                    sec.title = grp_title
+                                front_matter.append(sec)
+                            continue
+                        if grp_div == "back_matter" and chapters:
+                            for sec in grp_sections:
+                                if sec.title is None:
+                                    sec.title = grp_title
+                                back_matter.append(sec)
+                            continue
+                        chapter_num = len(chapters) + 1
+                        grp_blob = self._collect_sections_text(grp_sections)
+                        grp_fns = [
+                            fn
+                            for fn in doc_footnotes
+                            if f"{FOOTNOTE_MARKER_SENTINEL}{fn.marker}{FOOTNOTE_MARKER_SENTINEL}"
+                            in grp_blob
+                        ]
+                        assigned_fn_markers.update(fn.marker for fn in grp_fns)
+                        if grp_idx == len(split_groups) - 1:
+                            # Attach any remaining unreferenced footnotes to the last split group
+                            grp_fns.extend(
+                                fn
+                                for fn in doc_footnotes
+                                if fn.marker not in assigned_fn_markers
+                            )
+                        ch_fns = (pending_fm_footnotes if grp_idx == 0 else []) + grp_fns
+                        if grp_idx == 0:
+                            pending_fm_footnotes = []
+                        chapters.append(
+                            Chapter(
+                                number=chapter_num,
+                                title=grp_title or f"Chapter {chapter_num}",
+                                level=1,
+                                sections=grp_sections,
+                                footnotes=ch_fns,
+                                page_spans=[(page_counter, page_counter)],
+                            )
+                        )
+                        page_counter += 1
+                else:
+                    chapter_num = len(chapters) + 1
+                    chapter_fns = pending_fm_footnotes + doc_footnotes
+                    pending_fm_footnotes = []
+                    chapter = Chapter(
+                        number=chapter_num,
+                        title=doc_title or f"Chapter {chapter_num}",
+                        level=1,
+                        sections=sections,
+                        footnotes=chapter_fns,
+                        page_spans=[(page_counter, page_counter)],
+                    )
+                    chapters.append(chapter)
+                    page_counter += 1
 
         # Fallback: if everything fell into front_matter and no chapters exist
         if not chapters and front_matter:
@@ -400,7 +490,9 @@ class EpubIngester:
 
     def _extract_footnote_definitions(self, soup: BeautifulSoup) -> None:
         """Find footnote definition elements, record their text by ID, and remove them."""
-        candidates: list[Tag] = []
+        candidates: list[tuple[str, Tag]] = []
+        seen_ids: set[str] = set()
+
         for tag in soup.find_all(["aside", "div", "li", "p"]):
             epub_type = tag.get("epub:type", "")
             tag_id = tag.get("id") or ""
@@ -412,13 +504,35 @@ class EpubIngester:
                 or "endnote" in epub_type
                 or "footnote" in class_str
                 or "endnote" in class_str
-                or (tag_id.startswith(("fn", "note-", "footnote-")) and tag.name in ("aside", "li"))
+                or (bool(FOOTNOTE_ID_RE.match(tag_id)) and tag.name in ("aside", "li", "div", "p"))
             )
-            if is_fn and tag_id:
-                candidates.append(tag)
+            if is_fn and tag_id and tag_id not in seen_ids:
+                seen_ids.add(tag_id)
+                candidates.append((tag_id, tag))
 
-        for tag in candidates:
-            tag_id = tag["id"]
+        # Also catch anchor-based endnotes (e.g. Gutenberg `<p><a id="linknote-1"></a>...</p>`)
+        for a_tag in soup.find_all("a", id=True):
+            a_id = a_tag.get("id") or ""
+            if not a_id or a_id in seen_ids or not FOOTNOTE_ID_RE.match(a_id):
+                continue
+            parent_p = a_tag.find_parent(["p", "li", "div"])
+            if parent_p is None:
+                continue
+            text = parent_p.get_text(" ", strip=True)
+            # Some Gutenberg endnotes put `<a id="linknote-1"></a>` in an empty <p>
+            # immediately preceding the actual note paragraph.
+            target_tag = parent_p
+            cleaned_probe = re.sub(r"^(?:\[\d+\]|\d+[\.:\s]*|\^|\*)\s*", "", text).strip()
+            if not cleaned_probe:
+                nxt = parent_p.find_next_sibling("p")
+                if nxt is not None and nxt.get_text(" ", strip=True):
+                    target_tag = nxt
+            seen_ids.add(a_id)
+            candidates.append((a_id, target_tag))
+
+        for tag_id, tag in candidates:
+            if tag.parent is None:
+                continue
             for backlink in tag.find_all(["a", "span"], attrs={"epub:type": "backlink"}):
                 backlink.decompose()
             for backlink in tag.find_all("a", attrs={"role": "doc-backlink"}):
@@ -426,13 +540,85 @@ class EpubIngester:
             for a_tag in tag.find_all("a"):
                 if a_tag.get_text().strip() in ("↩", "↩︎", "↩\ufe0e", "^"):
                     a_tag.decompose()
-            text = tag.get_text().strip()
-            # Clean leading markers like "[1]", "1." from definition text
+            text = re.sub(r"\s+", " ", tag.get_text(" ", strip=True)).strip()
             cleaned_text = re.sub(r"^(?:\[\d+\]|\d+[\.:\s]+|\^|\*)\s*", "", text).strip()
-            # Clean trailing backlink arrows (e.g. ↩, ↩︎, ^)
             cleaned_text = re.sub(r"[\s↩︎↩\^]+$", "", cleaned_text).strip()
-            self.footnotes_by_id[tag_id] = cleaned_text or text
+            if cleaned_text or text:
+                self.footnotes_by_id[tag_id] = cleaned_text or text
             tag.decompose()
+
+    def _collect_sections_text(self, sections: list[Section]) -> str:
+        """Concatenate text fields across sections to match footnote sentinels."""
+        chunks: list[str] = []
+        for sec in sections:
+            for item in sec.content:
+                if isinstance(item, Paragraph):
+                    chunks.append(item.text)
+                elif isinstance(item, BlockQuote):
+                    chunks.extend(item.lines)
+                elif isinstance(item, ListData):
+                    chunks.extend(li.text for li in item.items)
+                elif isinstance(item, CalloutBlock):
+                    chunks.extend(item.paragraphs)
+                elif isinstance(item, TableData):
+                    for row in item.cells:
+                        chunks.extend(row)
+        return "\n".join(chunks)
+
+    def _classify_title_division(self, title: str) -> str:
+        title_lower = title.lower().strip().rstrip(".")
+        if "project gutenberg" in title_lower and "license" in title_lower:
+            return "back_matter"
+        for label in FRONT_MATTER_LABELS:
+            if title_lower == label or title_lower.startswith(f"{label} "):
+                return "front_matter"
+        for label in BACK_MATTER_LABELS:
+            if title_lower == label or title_lower.startswith(f"{label} "):
+                return "back_matter"
+        return "body"
+
+    def _split_multi_chapter_sections(
+        self, sections: list[Section], doc_title: str
+    ) -> list[tuple[str, list[Section]]]:
+        """Split a spine document into multiple chapters when it contains >=2
+        explicit chapter-level headings (e.g. Gutenberg HTML chunks)."""
+        chapter_indices = [
+            i
+            for i, sec in enumerate(sections)
+            if sec.title and sec.level <= 2 and CHAPTER_SPLIT_RE.match(sec.title.strip())
+        ]
+        if not chapter_indices:
+            return [(doc_title, sections)]
+        # Account for the leading chapter heading that was already promoted to
+        # `doc_title` (leaving `sections[0].title is None`).
+        has_leading_chapter = (
+            bool(doc_title)
+            and bool(CHAPTER_SPLIT_RE.match(doc_title.strip()))
+            and bool(sections)
+            and sections[0].title is None
+            and any(s.content for s in sections[: chapter_indices[0]])
+        )
+        if len(chapter_indices) < 2 and not (has_leading_chapter and len(chapter_indices) >= 1):
+            return [(doc_title, sections)]
+
+        groups: list[tuple[str, list[Section]]] = []
+        first_idx = chapter_indices[0]
+        if first_idx > 0:
+            preamble = sections[:first_idx]
+            if any(s.content for s in preamble):
+                groups.append((doc_title, preamble))
+
+        for pos, start_idx in enumerate(chapter_indices):
+            end_idx = chapter_indices[pos + 1] if pos + 1 < len(chapter_indices) else len(sections)
+            grp = sections[start_idx:end_idx]
+            ch_title = grp[0].title or doc_title
+            # Promote the chapter-splitting section so its heading is not duplicated
+            first_sec = Section(title=None, level=2, content=list(grp[0].content))
+            rest = [first_sec, *grp[1:]] if first_sec.content else list(grp[1:])
+            if rest:
+                groups.append((ch_title, rest))
+
+        return groups if len(groups) > 1 else [(doc_title, sections)]
 
     def _determine_doc_title(self, doc_item: epub.EpubHtml, soup: BeautifulSoup) -> str:
         def _extract_clean_text(elem: Tag) -> str:
@@ -444,7 +630,7 @@ class EpubIngester:
                 fn.decompose()
             for fn in clone.find_all("a", attrs={"role": "doc-noteref"}):
                 fn.decompose()
-            return re.sub(r"\s+", " ", clone.get_text()).strip()
+            return _clean_heading_text(clone)
 
         hgroup = soup.find("hgroup")
         if hgroup:
@@ -507,6 +693,9 @@ class EpubIngester:
 
         title_lower = doc_title.lower().strip()
         stem_lower = Path(doc_item.get_name()).stem.lower()
+
+        if "project gutenberg" in title_lower and "license" in title_lower:
+            return "back_matter"
 
         for label in FRONT_MATTER_LABELS:
             if (
@@ -577,23 +766,41 @@ class EpubIngester:
         current_section = Section(title=None, level=2, content=[])
         doc_footnotes: list[Footnote] = []
         seen_footnotes: set[str] = set()
+        skipped_leading_title = False
+
+        def append_item(item: SectionContent) -> None:
+            if (
+                current_section.content
+                and isinstance(current_section.content[-1], CodeBlock)
+                and isinstance(item, CodeBlock)
+            ):
+                current_section.content[-1].lines.extend(item.lines)
+                return
+            current_section.content.append(item)
 
         for kind, element in self._iter_flow_elements(body):
             if kind == "text":
-                current_section.content.append(Paragraph(text=element, page_number=page_number))
+                append_item(Paragraph(text=element, page_number=page_number))
                 continue
 
             if kind == "hgroup":
                 parts = [
-                    p.get_text().strip()
+                    _clean_heading_text(p)
                     for p in element.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "p", "span"])
-                    if p.get_text().strip()
+                    if _clean_heading_text(p)
                 ]
-                heading_text = ": ".join(parts) if parts else element.get_text().strip()
+                heading_text = ": ".join(parts) if parts else _clean_heading_text(element)
                 if not heading_text:
                     continue
 
-                if doc_title and heading_text.lower() == doc_title.lower():
+                if (
+                    not skipped_leading_title
+                    and not sections
+                    and not current_section.content
+                    and doc_title
+                    and heading_text.lower() == doc_title.lower()
+                ):
+                    skipped_leading_title = True
                     continue
 
                 if current_section.content or current_section.title:
@@ -603,15 +810,23 @@ class EpubIngester:
 
             if kind == "heading":
                 heading_level = int(element.name[1])
-                heading_text = element.get_text().strip()
+                heading_text = _clean_heading_text(element)
                 if not heading_text:
                     continue
 
                 if NUMBERED_HEADING_RE.match(heading_text):
                     self.numbered_headings_count += 1
 
-                # If H1 matches document/chapter title, don't duplicate as a sub-section
-                if heading_level == 1 and doc_title and heading_text.lower() == doc_title.lower():
+                # Skip the leading heading (h1/h2/h3) if it duplicates doc_title
+                if (
+                    not skipped_leading_title
+                    and not sections
+                    and not current_section.content
+                    and heading_level <= 3
+                    and doc_title
+                    and heading_text.lower() == doc_title.lower()
+                ):
+                    skipped_leading_title = True
                     continue
 
                 if current_section.content or current_section.title:
@@ -620,9 +835,16 @@ class EpubIngester:
                 continue
 
             # kind == "block"
+            # Preserve inline images inside <p> tags (common in illustrated EPUBs)
+            if element.name == "p" and element.find("img"):
+                for img_tag in element.find_all("img"):
+                    img_ref = self._build_image_ref(img_tag)
+                    if img_ref:
+                        append_item(img_ref)
+
             content_item, fn_refs = self._parse_block_element(element, page_number)
             if content_item:
-                current_section.content.append(content_item)
+                append_item(content_item)
 
             for marker, fn_id in fn_refs:
                 if marker not in seen_footnotes:
@@ -837,15 +1059,16 @@ class EpubIngester:
                 continue
 
             # Footnote link check
-            is_footnote_link = (
-                "noteref" in epub_type
-                or "footnote" in epub_type
-                or (href and ("#fn" in href or "#footnote" in href or "#note" in href))
+            is_explicit_fn = "noteref" in epub_type or "footnote" in epub_type
+            href_frag = href.split("#")[-1] if "#" in href else ""
+            is_href_fn = bool(href_frag) and (
+                href_frag in self.footnotes_by_id
+                or bool(FOOTNOTE_ID_RE.match(href_frag))
             )
 
             marker = child.get_text().strip("[]^ ")
-            if is_footnote_link and FOOTNOTE_CALLOUT_RE.match(marker):
-                fn_id = href.split("#")[-1] if "#" in href else marker
+            if (is_explicit_fn or is_href_fn) and FOOTNOTE_CALLOUT_RE.match(marker):
+                fn_id = href_frag or marker
                 marker = marker or fn_id
                 fn_refs.append((marker, fn_id))
                 parts.append(f"{FOOTNOTE_MARKER_SENTINEL}{marker}{FOOTNOTE_MARKER_SENTINEL}")
@@ -854,22 +1077,22 @@ class EpubIngester:
             if tag_name in ("b", "strong"):
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                parts.append(f"**{inner}**")
+                parts.append(_wrap_inline(inner, "**"))
             elif tag_name in ("i", "em"):
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                parts.append(f"*{inner}*")
+                parts.append(_wrap_inline(inner, "*"))
             elif tag_name == "code":
-                parts.append(f"`{child.get_text()}`")
+                parts.append(_wrap_inline(child.get_text(), "`"))
             elif tag_name in ("s", "strike", "del"):
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                parts.append(f"~~{inner}~~")
+                parts.append(_wrap_inline(inner, "~~"))
             elif tag_name == "a":
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                if href and not href.startswith("#"):
-                    parts.append(f"[{inner}]({href})")
+                if href and not href.startswith("#") and inner.strip():
+                    parts.append(f"[{inner.strip()}]({href})")
                 else:
                     parts.append(inner)
             elif tag_name == "br":
@@ -877,19 +1100,23 @@ class EpubIngester:
             elif tag_name == "sup":
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                parts.append(f"^{inner}^")
+                if FOOTNOTE_MARKER_SENTINEL in inner:
+                    parts.append(inner)
+                else:
+                    parts.append(_wrap_inline(inner, "^"))
             elif tag_name == "sub":
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
-                parts.append(f"~{inner}~")
+                parts.append(_wrap_inline(inner, "~"))
             else:
                 inner, refs = self._html_to_markdown_inline(child)
                 fn_refs.extend(refs)
                 parts.append(inner)
 
         raw = "".join(parts)
-        # Normalize consecutive spaces, but preserve newlines
+        # Normalize consecutive spaces, coalesce touching bold markers, preserve newlines
         cleaned = re.sub(r"[ \t]+", " ", raw)
+        cleaned = cleaned.replace("****", "")
         return cleaned, fn_refs
 
     def _build_image_ref(self, img_tag: Tag) -> ImageRef | None:

@@ -255,3 +255,104 @@ def test_epub_end_to_end_conversion(tmp_path: Path) -> None:
     content = chapter_file.read_text()
     assert "[^1]" in content
     assert "[^1]:" in content
+
+
+def test_epub_leading_h2_inline_emphasis_and_p_images(tmp_path: Path) -> None:
+    book = epub.EpubBook()
+    book.set_identifier("id-regress-1")
+    book.set_title("Regression Sample")
+    book.set_language("en")
+    book.add_author("Tester")
+
+    img_item = epub.EpubItem(
+        uid="pic1",
+        file_name="images/pic.png",
+        media_type="image/png",
+        content=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82",
+    )
+    book.add_item(img_item)
+
+    ch = epub.EpubHtml(title="Chapter I", file_name="ch1.xhtml", lang="en")
+    ch.content = """
+    <html xmlns="http://www.w3.org/1999/xhtml">
+    <body>
+        <section class="pg-boilerplate pgheader" id="pg-header">
+            <div class="pgheader"><p>Boilerplate header</p></div>
+        </section>
+        <h2>Chapter I</h2>
+        <p>Keep <em> spaced </em> emphasis clean and skip <strong>   </strong> blank bold.</p>
+        <p><img src="images/pic.png" alt="Embedded illustration"/></p>
+    </body>
+    </html>
+    """
+    book.add_item(ch)
+    book.spine = [ch]
+    book.add_item(epub.EpubNcx())
+    book.add_item(epub.EpubNav())
+
+    out_epub = tmp_path / "regress1.epub"
+    epub.write_epub(str(out_epub), book)
+
+    _, tree = parse_epub(out_epub)
+    assert len(tree.chapters) == 1
+    chapter = tree.chapters[0]
+    assert chapter.title == "Chapter I"
+    # Leading H2 matching doc_title must not be duplicated as a sub-section heading
+    assert all(sec.title != "Chapter I" for sec in chapter.sections)
+
+    items = [item for sec in chapter.sections for item in sec.content]
+    paras = [i for i in items if isinstance(i, Paragraph)]
+    assert any("*spaced*" in p.text for p in paras)
+    assert all("** **" not in p.text and "* spaced *" not in p.text for p in paras)
+    assert all("Boilerplate" not in p.text for p in paras)
+
+    imgs = [i for i in items if isinstance(i, ImageRef)]
+    assert len(imgs) == 1
+    assert imgs[0].caption == "Embedded illustration"
+
+
+def test_epub_multi_chapter_split_and_anchor_endnotes(tmp_path: Path) -> None:
+    book = epub.EpubBook()
+    book.set_identifier("id-regress-2")
+    book.set_title("Multi Chapter Book")
+    book.set_language("en")
+    book.add_author("Tester")
+
+    combined = epub.EpubHtml(title="Part 1", file_name="part1.xhtml", lang="en")
+    combined.content = """
+    <html xmlns="http://www.w3.org/1999/xhtml">
+    <body>
+        <h2>Chapter I. First</h2>
+        <p>Opening claim.<a href="notes.xhtml#linknote-1"><sup>[1]</sup></a></p>
+        <h2>Chapter II. Second</h2>
+        <p>Closing claim.<a href="notes.xhtml#linknote-2"><sup>[2]</sup></a></p>
+    </body>
+    </html>
+    """
+    notes = epub.EpubHtml(title="Notes", file_name="notes.xhtml", lang="en")
+    notes.content = """
+    <html xmlns="http://www.w3.org/1999/xhtml">
+    <body>
+        <p><a id="linknote-1"></a></p>
+        <p>[1] First anchor-based endnote.</p>
+        <p><a id="linknote-2"></a>[2] Second inline anchor endnote.</p>
+    </body>
+    </html>
+    """
+    book.add_item(combined)
+    book.add_item(notes)
+    book.spine = [combined, notes]
+    book.add_item(epub.EpubNcx())
+    book.add_item(epub.EpubNav())
+
+    out_epub = tmp_path / "regress2.epub"
+    epub.write_epub(str(out_epub), book)
+
+    _, tree = parse_epub(out_epub)
+    assert len(tree.chapters) == 2
+    assert tree.chapters[0].title == "Chapter I. First"
+    assert tree.chapters[1].title == "Chapter II. Second"
+    assert [fn.marker for fn in tree.chapters[0].footnotes] == ["1"]
+    assert "First anchor-based endnote." in tree.chapters[0].footnotes[0].text
+    assert [fn.marker for fn in tree.chapters[1].footnotes] == ["2"]
+    assert "Second inline anchor endnote." in tree.chapters[1].footnotes[0].text
