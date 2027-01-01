@@ -31,24 +31,14 @@ Description: Convert publications (PDF, EPUB, DOCX) into Markdown libraries and 
  PySide6 desktop graphical interface, and headless terminal CLI.
 EOF
 
-# 2. Binaries
+# 2. Single Binary + Entry-Point Symlinks (avoids 3x binary duplication)
 if [[ -f "${REPO_ROOT}/dist/Mdook" ]]; then
     install -m 755 "${REPO_ROOT}/dist/Mdook" "${PKG_DIR}/usr/bin/Mdook"
 elif [[ -f "${REPO_ROOT}/dist/mdook" ]]; then
     install -m 755 "${REPO_ROOT}/dist/mdook" "${PKG_DIR}/usr/bin/Mdook"
 fi
-
-if [[ -f "${REPO_ROOT}/dist/mdook-cli" ]]; then
-    install -m 755 "${REPO_ROOT}/dist/mdook-cli" "${PKG_DIR}/usr/bin/mdook-cli"
-else
-    ln -sf "Mdook" "${PKG_DIR}/usr/bin/mdook-cli"
-fi
-
-if [[ -f "${REPO_ROOT}/dist/mdook" ]]; then
-    install -m 755 "${REPO_ROOT}/dist/mdook" "${PKG_DIR}/usr/bin/mdook"
-else
-    ln -sf "Mdook" "${PKG_DIR}/usr/bin/mdook"
-fi
+ln -sf "Mdook" "${PKG_DIR}/usr/bin/mdook-cli"
+ln -sf "Mdook" "${PKG_DIR}/usr/bin/mdook"
 
 # 3. Desktop Entry and Icons
 install -m 644 "${SCRIPT_DIR}/mdook.desktop" "${PKG_DIR}/usr/share/applications/mdook.desktop"

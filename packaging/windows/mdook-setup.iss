@@ -37,8 +37,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "addtopath"; Description: "Add Mdook to user PATH environment variable"; GroupDescription: "System Integration:"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\Mdook.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\mdook-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\Mdook\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\assets\icons\mdook.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 
