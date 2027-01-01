@@ -26,12 +26,22 @@ if [[ -f "${REPO_ROOT}/dist/Mdook" ]]; then
     cp "${REPO_ROOT}/dist/Mdook" "${APP_DIR}/Contents/MacOS/Mdook"
 elif [[ -f "${REPO_ROOT}/dist/mdook" ]]; then
     cp "${REPO_ROOT}/dist/mdook" "${APP_DIR}/Contents/MacOS/Mdook"
+else
+    echo "ERROR: Compiled binary not found at ${REPO_ROOT}/dist/Mdook" >&2
+    exit 1
 fi
 chmod +x "${APP_DIR}/Contents/MacOS/Mdook"
 
-# Create symlinks for CLI and universal entry points within the bundle
+# Create symlink for headless CLI entry point (distinct filename; never symlink
+# lowercase 'mdook' alongside 'Mdook' because macOS APFS is case-insensitive
+# and would overwrite the compiled executable with a self-referential link).
 ln -sf "Mdook" "${APP_DIR}/Contents/MacOS/mdook-cli"
-ln -sf "Mdook" "${APP_DIR}/Contents/MacOS/mdook"
+
+# Integrity check: ensure Mdook is a regular non-empty binary, not a symlink
+if [[ -L "${APP_DIR}/Contents/MacOS/Mdook" || ! -s "${APP_DIR}/Contents/MacOS/Mdook" ]]; then
+    echo "ERROR: Mdook executable in app bundle is missing or overwritten" >&2
+    exit 1
+fi
 
 # 3. Resources (Icon)
 if [[ -f "${REPO_ROOT}/assets/icons/icon.icns" ]]; then

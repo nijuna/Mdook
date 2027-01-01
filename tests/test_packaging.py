@@ -75,3 +75,6 @@ def test_macos_bundle_and_dmg_configuration() -> None:
     dmg_text = build_dmg.read_text(encoding="utf-8")
     assert "Mdook.app" in dmg_text
     assert "Contents/MacOS" in dmg_text
+    # Regression guard: macOS APFS is case-insensitive, so symlinking lowercase
+    # `mdook` over `Mdook` destroys the compiled executable in the app bundle.
+    assert 'Contents/MacOS/mdook"' not in dmg_text
