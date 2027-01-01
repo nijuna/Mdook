@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: MdookPluginSettings = {
   promptForOutputFolder: false,
   defaultProfile: "auto",
   defaultOutputMode: "vault",
+  defaultCoreOnly: false,
   openIndexAfterConversion: true,
   enableAiReview: false,
   aiBaseUrl: "",

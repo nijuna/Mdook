@@ -10,6 +10,7 @@ export class BatchConversionModal extends Modal {
   private outputFolder: string;
   private enableAi: boolean;
   private singleFile: boolean;
+  private coreOnly: boolean;
 
   private isRunning = false;
   private progressBarEl: HTMLElement | null = null;
@@ -24,6 +25,7 @@ export class BatchConversionModal extends Modal {
     this.outputFolder = plugin.settings.defaultOutputFolder;
     this.enableAi = plugin.settings.enableAiReview;
     this.singleFile = plugin.settings.defaultOutputMode === "single_document";
+    this.coreOnly = plugin.settings.defaultCoreOnly;
   }
 
   onOpen() {
@@ -83,15 +85,24 @@ export class BatchConversionModal extends Modal {
     // 3. Output Format Selection
     new Setting(contentEl)
       .setName("Output Format")
-      .setDesc("Modular Vault (split by chapters) or Single Document (1:1 continuous Markdown).")
+      .setDesc("Modular Library (split by chapters) or Single Document (1:1 continuous Markdown).")
       .addDropdown((drop) =>
         drop
-          .addOption("vault", "Modular Vault (Chapters)")
+          .addOption("vault", "Modular Library (Chapters)")
           .addOption("single_document", "Single Document (Complete Book)")
           .setValue(this.singleFile ? "single_document" : "vault")
           .onChange((val) => {
             this.singleFile = val === "single_document";
           })
+      );
+
+    new Setting(contentEl)
+      .setName("Core Chapters Only")
+      .setDesc("In Single Document mode, export only Chapter 1 through the final chapter.")
+      .addToggle((toggle) =>
+        toggle.setValue(this.coreOnly).onChange((val) => {
+          this.coreOnly = val;
+        })
       );
 
     // 4. AI Review
@@ -165,7 +176,8 @@ export class BatchConversionModal extends Modal {
                       `[${i + 1}/${this.bookFiles.length}] ${currentFile.name}: ${p.stageName} (${p.percentage}%)`
                     );
                   }
-                }
+                },
+                this.coreOnly
               );
               succeeded++;
             } catch (e) {

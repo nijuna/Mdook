@@ -11,6 +11,8 @@ export interface MdookPluginSettings {
   defaultProfile: ProfileType;
   /** Default output mode: "vault" (multi-file) or "single_document" */
   defaultOutputMode: "vault" | "single_document";
+  /** Omit front/back matter when exporting a single document (--core-only) */
+  defaultCoreOnly: boolean;
   /** Automatically open the generated Index note when conversion succeeds */
   openIndexAfterConversion: boolean;
   /** Enable OpenAI-compatible AI structure review */
@@ -32,6 +34,8 @@ export interface ConversionOptions {
   profile: ProfileType;
   /** Whether to output a single continuous Markdown file */
   singleFile?: boolean;
+  /** Omit front and back matter in single-document mode (--core-only) */
+  coreOnly?: boolean;
   /** Optional book title override */
   title?: string;
   /** AI review toggle */

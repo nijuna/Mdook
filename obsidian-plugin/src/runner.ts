@@ -28,6 +28,9 @@ export function runConversion(
 
     if (options.singleFile) {
       args.push("--single-file");
+      if (options.coreOnly) {
+        args.push("--core-only");
+      }
     }
 
     if (options.enableAiReview) {

@@ -74,24 +74,46 @@ export async function resolveMdook(customPath?: string): Promise<ResolverResult>
     });
   }
 
-  // 2. Direct binary name in PATH
-  candidates.push({
-    executable: "mdook",
-    prefixArgs: [],
-    resolvedPath: "mdook (in system PATH)",
-  });
+  // 2. Direct binary names in PATH (prefer dedicated headless mdook-cli)
+  candidates.push(
+    {
+      executable: "mdook-cli",
+      prefixArgs: [],
+      resolvedPath: "mdook-cli (in system PATH)",
+    },
+    {
+      executable: "mdook",
+      prefixArgs: [],
+      resolvedPath: "mdook (in system PATH)",
+    }
+  );
 
-  // 3. Common user directory locations
+  // 3. Common user and platform installer locations
   const home = os.homedir();
+  const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+  const programFiles = process.env.ProgramFiles || "C:\\Program Files";
   const commonLocations = [
+    // Linux / Unix user & system paths
+    path.join(home, ".local", "bin", "mdook-cli"),
     path.join(home, ".local", "bin", "mdook"),
+    path.join(home, ".cargo", "bin", "mdook-cli"),
     path.join(home, ".cargo", "bin", "mdook"),
+    "/usr/local/bin/mdook-cli",
     "/usr/local/bin/mdook",
+    "/usr/bin/mdook-cli",
     "/usr/bin/mdook",
+    path.join(home, ".venv", "bin", "mdook-cli"),
     path.join(home, ".venv", "bin", "mdook"),
-    // Windows common locations
+    // macOS .app bundle paths
+    "/Applications/Mdook.app/Contents/MacOS/mdook-cli",
+    path.join(home, "Applications", "Mdook.app", "Contents", "MacOS", "mdook-cli"),
+    // Windows Inno Setup & Python Scripts paths
+    path.join(localAppData, "Programs", "Mdook", "mdook-cli.exe"),
+    path.join(programFiles, "Mdook", "mdook-cli.exe"),
+    path.join(process.env.APPDATA || "", "Python", "Scripts", "mdook-cli.exe"),
     path.join(process.env.APPDATA || "", "Python", "Scripts", "mdook.exe"),
-    path.join(home, "AppData", "Local", "Programs", "Python", "Scripts", "mdook.exe"),
+    path.join(localAppData, "Programs", "Python", "Scripts", "mdook-cli.exe"),
+    path.join(localAppData, "Programs", "Python", "Scripts", "mdook.exe"),
   ];
 
   for (const loc of commonLocations) {
@@ -104,12 +126,19 @@ export async function resolveMdook(customPath?: string): Promise<ResolverResult>
     }
   }
 
-  // 4. Test uv run mdook if uv is available
-  candidates.push({
-    executable: "uv",
-    prefixArgs: ["run", "mdook"],
-    resolvedPath: "uv run mdook",
-  });
+  // 4. Test uv wrappers if uv is available
+  candidates.push(
+    {
+      executable: "uv",
+      prefixArgs: ["run", "mdook-cli"],
+      resolvedPath: "uv run mdook-cli",
+    },
+    {
+      executable: "uv",
+      prefixArgs: ["run", "mdook"],
+      resolvedPath: "uv run mdook",
+    }
+  );
 
   // Test candidates in sequence
   for (const cand of candidates) {

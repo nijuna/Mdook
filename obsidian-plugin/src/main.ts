@@ -112,7 +112,8 @@ export default class MdookPlugin extends Plugin {
     profile: ProfileType,
     enableAi = false,
     singleFile?: boolean,
-    onProgress?: ProgressCallback
+    onProgress?: ProgressCallback,
+    coreOnly?: boolean
   ): Promise<void> {
     const adapter = this.app.vault.adapter;
     if (!(adapter instanceof FileSystemAdapter)) {
@@ -141,6 +142,7 @@ export default class MdookPlugin extends Plugin {
     };
 
     const isSingle = singleFile ?? (this.settings.defaultOutputMode === "single_document");
+    const isCoreOnly = coreOnly ?? this.settings.defaultCoreOnly;
 
     const result = await runConversion(
       resolver.command,
@@ -149,6 +151,7 @@ export default class MdookPlugin extends Plugin {
         outputPath: outputAbsolutePath,
         profile,
         singleFile: isSingle,
+        coreOnly: isSingle && isCoreOnly,
         enableAiReview: enableAi,
         aiModel: this.settings.aiModel,
         aiBaseUrl: this.settings.aiBaseUrl,
